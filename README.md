@@ -1,88 +1,242 @@
-# DAS-Based Classified Traffic Monitoring
+# DAS Traffic Monitoring
 
-Code and dataset for the paper:
+Open-source code for a DAS-based traffic monitoring pipeline with paper-aligned module naming.
 
-> “DAS-Based Classified Traffic Monitoring: Adaptive Preprocessing and a Lightweight Dual-Model Framework”
+The current repository contains the migrated main-path implementation of three core components:
 
-This repository implements a DAS-based (Distributed Acoustic Sensing) traffic monitoring system that jointly performs:
+- `DAS-PCSE`
+  Preprocessing with wavelet denoising, band-pass filtering, superlet enhancement, and Hilbert-envelope demodulation.
+- `DAS Trajectory Net`
+  Trajectory segmentation on DAS spatiotemporal waterfall maps.
+- `DAS Vehicle Classifier Net`
+  Vehicle classification on local DAS vibration segments.
 
-- Vehicle trajectory detection on DAS waterfall plots
-- Vehicle type classification on time–frequency DAS signals
+## Overview
 
-via an adaptive preprocessing pipeline (DAS-PCSE) and two lightweight neural networks designed for edge / real-time deployment.
+This codebase is organized around the terminology used in the paper rather than the historical names in the legacy projects.
 
-> ⚠️ Code release statement  
-> The complete training and inference code will be made public within 7 working days after the paper is formally accepted. Before that, this repo may only contain partial scripts / documentation.
+The package root is:
 
----
+```text
+src/das_traffic_monitoring/
+```
 
-## Project overview
+The currently open-sourced code covers:
 
-This project focuses on traffic flow monitoring using Distributed Acoustic Sensing (DAS). The repository includes code and dataset information related to trajectory detection and vehicle classification.
+- preprocessing in `preprocessing/`
+- trajectory-related data loading and models in `datasets/` and `models/trajectory/`
+- vehicle-signal extraction utilities in `extraction/`
+- vehicle classification data loading and models in `datasets/` and `models/classification/`
 
-## 1. Method Overview
+## Repository Layout
 
-Our framework decomposes DAS-based Classified Traffic Volume (CTV) monitoring into two subtasks:
+```text
+das-traffic-monitoring/
+  README.md
+  pyproject.toml
+  requirements.txt
+  scripts/
+    build_vehicle_classification_samples.py
+    prepare_preprocessed_das.py
+    run_inference_demo.py
+    train_trajectory_net.py
+    train_vehicle_classifier.py
+  src/
+    das_traffic_monitoring/
+      preprocessing/
+        das_pcse.py
+        denoise.py
+        envelope.py
+        io.py
+      extraction/
+        grouping.py
+        trajectory_window.py
+        vehicle_signal_extractor.py
+      datasets/
+        trajectory_dataset.py
+        vehicle_classification_dataset.py
+        trajectory_datasets/
+        classification_datasets/
+          train_test.txt
+          val_test.txt
+      models/
+        common/
+          attention.py
+        trajectory/
+          blocks.py
+          das_trajectory_net.py
+          losses.py
+          metrics.py
+        classification/
+          blocks.py
+          das_vehicle_classifier_net.py
+          metrics.py
+```
 
-1. Adaptive signal preprocessing – DAS-PCSE
+## Main Modules
 
-   - DAS-PCSE: Phase-Consistent Superlet Enhancement with Envelope Demodulation
-   - Based on Enhanced Superlet Transform (EST), with:
-     - Band-pass focusing in the 10–80 Hz band
-     - Phase-consistent Superlet enhancement
-     - Envelope demodulation for robust amplitude representation
-   - Converts low-SNR raw DAS traces into more discriminative, normalized inputs for both trajectory detection and vehicle classification.
+### 1. DAS-PCSE
 
-2. Dual-model lightweight architecture
+Main code:
 
-   - DAS Trajectory Net
-     - Input: preprocessed DAS waterfall images
-     - Architecture: encoder–decoder backbone + Adaptive Feature Enhancement (AFE) module
-     - Task: per-pixel vehicle trajectory detection / segmentation on optical fiber.
-     - Achieves around 69% IoU with 13.41M parameters on the self-built dataset.
+- `src/das_traffic_monitoring/preprocessing/das_pcse.py`
+- `src/das_traffic_monitoring/preprocessing/denoise.py`
+- `src/das_traffic_monitoring/preprocessing/envelope.py`
+- `src/das_traffic_monitoring/preprocessing/io.py`
 
-   - DAS Vehicle Classifier Net
-     - Input: local time–frequency EST-envelope signals
-     - Core modules: Dual Stream Signal (DSS) block + Light Conv for efficient spatiotemporal fusion
-     - Task: vehicle type classification (e.g., passenger cars vs. heavy trucks, etc.)
-     - Achieves 93.31% classification accuracy with only 0.37M parameters.
+Main entry points:
 
-3. Real-time performance
+- `run_das_pcse`
+- `run_das_pcse_frontend`
+- `scripts/prepare_preprocessed_das.py`
 
-   - Total per-sample inference latency (two models combined) is below 50 ms on our test platform, showing feasibility for real-time, wide-area DAS-based CTV monitoring.
+Current functionality:
 
----
+- read and stack DAS `.dat` frames
+- wavelet denoise raw DAS signals
+- apply 10-80 Hz band-pass filtering
+- perform enhanced superlet analysis
+- compute Hilbert envelope for downstream tasks
 
-## 2. Dataset Description
+### 2. DAS Trajectory Net
 
-This repository provides two self-built DAS datasets derived from real road segments. Note: The data are not raw DAS backscatter; they are signals after Enhanced Superlet Transform and envelope extraction.
+Main code:
 
-### 2.1 Trajectory Detection Dataset
+- `src/das_traffic_monitoring/models/trajectory/das_trajectory_net.py`
+- `src/das_traffic_monitoring/models/trajectory/blocks.py`
+- `src/das_traffic_monitoring/models/common/attention.py`
+- `src/das_traffic_monitoring/datasets/trajectory_dataset.py`
 
-- Total samples: 2,646
-- Train / Val split:
-  - Train: 2,117 samples
-  - Val: 529 samples
-  - Random split with ratio approximately 8 : 2
-- Input size:
-  - Each sample is a 1024 × 1024 image (preprocessed DAS waterfall plot).
-- Annotations:
-  - Trajectory ground-truth masks are obtained using video-assisted labeling, ensuring consistent and reliable segmentation supervision.
-- Usage:
-  - Used to train DAS Trajectory Net for fiber-trajectory segmentation.
+Main classes:
 
-### 2.2 Vehicle Classification Dataset
+- `DASTrajectoryNet`
+- `TrajectorySegmentationDataset`
 
-- Due to the geographic location of the monitored road segment, the number of large trucks is relatively small. To alleviate class imbalance, we apply Mixup-based data augmentation within each class.
+Supporting code:
 
-  - Train: 12,111 samples
-  - Val: 2,332 samples
-- Input size:
-  - Each sample is a 4096 × 25 tensor.
-- Signal type:
-  - These are not original time-series; they are EST-based time–frequency representations, where envelopes are extracted after Enhanced Superlet Transform, then used as input to the vehicle classification network.
-- Usage:
-  - Used to train DAS Vehicle Classifier Net for vehicle type recognition.
+- `losses.py`
+- `metrics.py`
 
----
+### 3. DAS Vehicle Classifier Net
 
+Main code:
+
+- `src/das_traffic_monitoring/models/classification/das_vehicle_classifier_net.py`
+- `src/das_traffic_monitoring/models/classification/blocks.py`
+- `src/das_traffic_monitoring/datasets/vehicle_classification_dataset.py`
+- `src/das_traffic_monitoring/extraction/vehicle_signal_extractor.py`
+
+Main classes:
+
+- `DASTrafficClassifierNet`
+- `VehicleVibrationDataset`
+
+Supporting code:
+
+- `metrics.py`
+- `scripts/build_vehicle_classification_samples.py`
+
+## Installation
+
+Python `>=3.9` is required.
+
+Install dependencies with:
+
+```bash
+pip install -r requirements.txt
+pip install -e .
+```
+
+## Paper
+
+Related paper:
+
+- Qingshuo Sun, Yaozhang Sai, Yongqiang Song, Junyao Wang, Tong Feng, Yaning Huang, Haiyang Wang, Xiaozuo Liu, Lili Wang. Superlet-enhanced distributed acoustic sensing for real-time traffic volume monitoring and vehicle classification. *Optics & Laser Technology*, 2026, 201: 115310.
+- DOI: `10.1016/j.optlastec.2026.115310`
+- Paper link: `https://doi.org/10.1016/j.optlastec.2026.115310`
+
+## Dataset Access
+
+The large dataset payloads are not stored directly in this Git repository.
+
+Dataset download:
+
+- Baidu Netdisk: `das_datases`
+- Link: `https://pan.baidu.com/s/1lVQBxeU6uG_1r4shfc9yzg?pwd=LDU1`
+- Extraction code: `LDU1`
+
+Suggested placement after download and extraction:
+
+```text
+src/das_traffic_monitoring/datasets/
+  trajectory_datasets/
+    images/
+    labels/
+  classification_datasets/
+    samples/
+    train_test.txt
+    val_test.txt
+```
+
+Notes:
+
+- `trajectory_datasets/images/` and `trajectory_datasets/labels/` contain the trajectory segmentation samples.
+- `classification_datasets/samples/` contains the renamed `.dat` vibration samples.
+- The split files and mapping CSVs are already included in the repository metadata.
+
+## Dataset Format
+
+Trajectory dataset:
+
+- input image size: typically `1024 x 1024`
+- labels are binary segmentation masks
+
+Vehicle classification dataset:
+
+- each sample is a float32 `.dat` file
+- reshaped sample size is `4096 x 25`
+- train/val splits are provided in:
+  - `classification_datasets/train_test.txt`
+  - `classification_datasets/val_test.txt`
+
+## Quick Start
+
+Run DAS-PCSE preprocessing on a directory of raw DAS files:
+
+```bash
+python scripts/prepare_preprocessed_das.py /path/to/raw_dat_dir --output-dir /path/to/output
+```
+
+The current script set also contains placeholders for:
+
+- `scripts/train_trajectory_net.py`
+- `scripts/train_vehicle_classifier.py`
+- `scripts/run_inference_demo.py`
+
+These entry scripts are present in the repository, but they are not yet fully completed end-to-end training or demo pipelines.
+
+## Open-Source Status
+
+Already included:
+
+- migrated preprocessing main path
+- migrated trajectory model definition
+- migrated classification model definition
+- cleaned dataset loaders
+- dataset rename mappings and split metadata
+
+Not included directly in Git:
+
+- large image and label payloads
+- large `.dat` sample payloads
+
+## Citation
+
+If you use this code or dataset in your research, please cite the following paper:
+
+```text
+Qingshuo Sun, Yaozhang Sai, Yongqiang Song, Junyao Wang, Tong Feng, Yaning Huang,
+Haiyang Wang, Xiaozuo Liu, Lili Wang. Superlet-enhanced distributed acoustic
+sensing for real-time traffic volume monitoring and vehicle classification[J].
+Optics & Laser Technology, 2026, 201: 115310. DOI:10.1016/j.optlastec.2026.115310.
+```
